@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-7SbkMcx2cX05ICEp6GqS7jtD7icNHOT9SjeZ5kV8PRo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://tile.openstreetmap.org; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://photon.komoot.io; media-src 'self' blob: mediastream:; worker-src 'self'; form-action 'self'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta name="format-detection" content="telephone=no">
+  <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="MVF Asistencia"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icono.png"><link rel="icon" href="icono.png">
+  <title>MVF Asistencia</title><meta name="theme-color" content="#0d1b29">
+  <style>html.cubre{background:#0d1b29}html.cubre body{visibility:hidden}</style>
+  <script>(function(r){if(!Element.prototype.getAnimations||matchMedia("(prefers-reduced-motion:reduce)").matches)return;r.classList.add("anim","cubre");setTimeout(function(){r.classList.remove("cubre")},4000)})(document.documentElement)</script>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <img class="brand-logo" src="app-logo.png" alt="Logo de MVF">
+  <div class="quien"><b id="nombre">MVF Asistencia</b><button id="envios" class="envios" hidden></button></div>
+  <button id="salir" class="fantasma" hidden>Salir</button>
+</header>
+
+<div id="puerta" hidden>
+  <section data-puerta="instalar">
+    <h1>Agrega MVF Asistencia a tu iPhone</h1>
+    <p>Hazlo una sola vez, aquí en Safari. Después la abres desde su ícono, como cualquier app.</p>
+    <ol>
+      <li><span><svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg></span><div><b>Toca Compartir</b><small>Si no lo ves, toca primero los tres puntos (•••).</small></div></li>
+      <li><span><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.500v7M8.500 12h7"/></svg></span><div><b>Elige «Agregar a inicio»</b><small>Baja en la lista si no aparece. Luego toca Agregar.</small></div></li>
+      <li><img src="icono.png" alt=""><div><b>Abre MVF Asistencia desde el ícono</b><small>Ahí eliges tu nombre y escribes tu PIN.</small></div></li>
+    </ol>
+  </section>
+  <section data-puerta="enlace">
+    <h1>Falta tu enlace de acceso</h1>
+    <p>Copia el enlace completo que te mandó el administrador y pégalo aquí.</p>
+    <form id="formAcceso"><label>Enlace<input id="enlace" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <p id="enlaceError" class="mal" role="alert" hidden>Ese enlace no está completo. Cópialo otra vez desde el mensaje.</p><button class="primary">Continuar</button></form>
+  </section>
+  <section data-puerta="otro"><h1>Esta versión es para iPhone</h1><p>Si tienes Android, instala la app con el archivo que te pasó el administrador.</p></section>
+  <section data-puerta="vieja"><h1>Actualiza tu iPhone</h1><p>MVF Asistencia necesita iOS 16 o una versión más nueva. Ve a Ajustes > General > Actualización de software.</p></section>
+</div>
+
+<main>
+  <section id="v-entrar" hidden>
+    <form id="formConectar" class="tarjeta entra" hidden>
+      <h1>Conectar con Google</h1>
+      <p>Pega la dirección del script de MVF Asistencia. Empieza con https://script.google.com y termina en /exec.</p>
+      <label>Dirección<input id="url" type="url" inputmode="url" autocomplete="off" required></label>
+      <button class="primary">Conectar</button>
+    </form>
+    <form id="formEntrar" class="tarjeta entra" hidden>
+      <h1>Entrar</h1>
+      <div class="tipos" id="perfiles" role="radiogroup" aria-label="Perfil">
+        <button type="button" role="radio" data-perfil="Empleado">Empleado</button><button type="button" role="radio" data-perfil="Admin">Administrador</button>
+      </div>
+      <p id="entrarAviso">Elige tu nombre y escribe tu PIN de 4 números.</p>
+      <label>Nombre<select id="quien" required></select></label>
+      <label>PIN<input id="pin" class="pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off" required></label>
+      <button id="botonEntrar" class="primary">Entrar</button>
+      <button type="button" id="otraDireccion" class="enlace">Cambiar la dirección de Google</button>
+    </form>
+  </section>
+
+  <section id="v-fichar" hidden>
+    <div id="fichaje">
+      <div class="reloj entra"><time id="hora"></time><span id="fecha"></span></div>
+      <div class="tarjeta zona entra" id="zona" data-estado="buscando">
+        <svg id="zonaDibujo" viewBox="20 20 984 984" aria-hidden="true"></svg>
+        <div class="zona-texto"><strong id="zonaTitulo"></strong><p id="zonaDetalle"></p><button id="ubicar" class="secondary" hidden>Activar ubicación</button></div>
+      </div>
+      <div class="tarjeta entra">
+        <div class="tipos" role="radiogroup" aria-label="Tipo de marca">
+          <button role="radio" data-tipo="Entrada">Entrada</button><button role="radio" data-tipo="Salida">Salida</button>
+        </div>
+        <p id="ultima" class="nota"></p>
+        <label class="check" id="corridoCaja" hidden><input id="corrido" type="checkbox"> Hoy trabajé de corrido, sin almorzar</label>
+        <button id="fichar" class="primary grande"></button>
+        <p class="nota">Se abre la cámara de adelante: tómate una selfie donde se vea tu cara.</p>
+      </div>
+    </div>
+    <div id="recibo" class="tarjeta recibo" hidden></div>
+    <input id="camara" type="file" accept="image/*" capture="user" hidden>
+  </section>
+
+  <section id="v-mias" hidden>
+    <h1 class="entra">Mis marcas</h1>
+    <div id="mias" class="lista"></div>
+  </section>
+
+  <section id="v-panel" hidden>
+    <div class="dias entra"><button id="diaAntes" class="secondary" aria-label="Día anterior">‹</button><label class="dia"><span id="diaTexto"></span><input id="dia" type="date" aria-label="Elegir día"></label><button id="diaDespues" class="secondary" aria-label="Día siguiente">›</button><button id="actualizar" class="secondary" aria-label="Actualizar"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button></div>
+    <div id="avisos" class="tarjeta" hidden><h2>Trabajaron de corrido</h2><p>Avisaron que no almorzaron. Si lo apruebas, ese descanso se suma como hora extra.</p><div id="avisosLista" class="lista"></div></div>
+    <div class="tarjeta entra"><h2>Zona de las marcas</h2><div class="resumen"><svg id="rueda" viewBox="150 150 724 724" role="img"></svg><dl id="cifras"></dl></div></div>
+    <div class="tarjeta entra"><h2>Mapa de asistencias</h2><div id="mapa" class="mapa"></div></div>
+    <h2 class="suelto">Horas trabajadas</h2>
+    <div class="tipos" id="periodos" role="radiogroup" aria-label="Periodo">
+      <button role="radio" data-periodo="semana">Por semana</button><button role="radio" data-periodo="mes">Por mes</button>
+    </div>
+    <div class="dias"><button id="periodoAntes" class="secondary" aria-label="Periodo anterior">‹</button><strong id="periodoTexto" class="dia"></strong><button id="periodoDespues" class="secondary" aria-label="Periodo siguiente">›</button></div>
+    <p id="horasNota" class="nota"></p>
+    <div id="horas" class="lista"></div>
+    <h2 class="suelto">Registro del día</h2>
+    <div id="registro" class="lista"></div>
+  </section>
+
+  <section id="v-personal" hidden>
+    <div class="titulo entra"><h1>Empleados</h1><button id="nuevoEmpleado" class="secondary">Agregar</button></div>
+    <div id="gente" class="lista"></div>
+    <div class="titulo"><h1>Sedes</h1><button id="nuevaSede" class="secondary">Agregar</button></div>
+    <div id="sedes" class="lista"></div>
+  </section>
+</main>
+
+<nav class="bottom-nav" hidden>
+  <button data-vista="fichar" aria-controls="v-fichar" data-empleado><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span>Marcar</span></button>
+  <button data-vista="mias" aria-controls="v-mias" data-empleado><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Mis marcas</span></button>
+  <button data-vista="panel" aria-controls="v-panel" data-admin><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>Panel</span></button>
+  <button data-vista="personal" aria-controls="v-personal" data-admin><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M17.500 14.500c2.200.8 3.500 2.900 3.500 5.500"/></svg><span>Personal</span></button>
+</nav>
+
+<dialog id="selfie">
+  <h2 tabindex="-1" autofocus>Tómate la selfie</h2>
+  <div class="espejo"><video id="espejo" playsinline muted autoplay></video></div>
+  <p id="selfieAviso" class="nota" role="status"></p>
+  <div class="acciones"><button type="button" class="secondary" data-cerrar>Cancelar</button><button type="button" id="disparar" class="primary"></button></div>
+</dialog>
+<dialog id="verMarca"></dialog>
+
+<dialog id="editarEmpleado"><form method="dialog" id="formEmpleado">
+  <h2 id="empleadoTitulo" tabindex="-1" autofocus></h2>
+  <div class="fila-foto"><span id="empleadoFoto" class="cara grande"></span><label class="secondary boton">Foto de perfil<input id="fotoPerfil" type="file" accept="image/*" class="oculto"></label></div>
+  <label>Nombre y apellido<input id="empleadoNombre" maxlength="60" autocomplete="off" required></label>
+  <label><span id="pinTexto"></span><input id="empleadoPin" class="pin" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off"></label>
+  <label>Rol<select id="empleadoRol"><option>Empleado</option><option>Admin</option></select></label>
+  <label>Sede donde debe marcar<select id="empleadoSede"></select></label>
+  <div id="empleadoCelular" class="celular"><p class="nota"></p><button type="button" id="soltarCelular" class="secondary">Autorizar otro celular</button></div>
+  <label class="check"><input id="empleadoActivo" type="checkbox"> Trabaja actualmente en MVF</label>
+  <div class="acciones"><button type="button" class="secondary" data-cerrar>Cancelar</button><button id="guardarEmpleado" class="primary">Guardar</button></div>
+</form></dialog>
+
+<dialog id="editarSede"><form method="dialog" id="formSede">
+  <h2 id="sedeTitulo" tabindex="-1" autofocus></h2>
+  <label>Nombre<input id="sedeNombre" maxlength="60" autocomplete="off" required></label>
+  <label>Buscar en el mapa<input id="sedeBuscar" type="search" enterkeyhint="search" placeholder="Empresa, calle o ciudad" autocomplete="off" aria-controls="sedeResultados"></label>
+  <div id="sedeResultados" class="resultados" aria-live="polite" hidden></div>
+  <p class="nota">Mueve el mapa hasta que el círculo cubra el lugar donde deben marcar.</p>
+  <div id="sedeMapa" class="mapa definir"></div>
+  <label class="barra"><span>Tamaño del área <output id="sedeMetros"></output></span><input id="sedeRadio" type="range" min="0" max="100" step="1"></label>
+  <button type="button" id="sedeAqui" class="secondary">Usar el lugar donde estoy</button>
+  <label>Coordenadas<input id="sedeGps" placeholder="-13.418900, -76.132400" autocomplete="off" required></label>
+  <label class="check"><input id="sedeActiva" type="checkbox"> Sede en uso</label>
+  <div class="acciones"><button type="button" class="secondary" data-cerrar>Cancelar</button><button id="guardarSede" class="primary">Guardar</button></div>
+</form></dialog>
+
+<div id="toast" class="toast" role="status"></div>
+<script src="web.js"></script>
+</body>
+</html>
