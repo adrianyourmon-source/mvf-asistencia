@@ -1,5 +1,5 @@
 // Guarda la app completa en el teléfono para que abra sin internet. Cada versión se guarda entera: nunca mezcla archivos viejos y nuevos.
-const VERSION = 'bb289f9114', CACHE = 'mvf-asistencia-' + VERSION, ARCHIVOS = ["./","anim.js","app-logo.png","app.js","estilo.css","icono.png","mapa.js","web.js"];
+const VERSION = '9c94f32127', CACHE = 'mvf-asistencia-' + VERSION, ARCHIVOS = ["./","anim.js","app-logo.png","app.js","estilo.css","icono.png","mapa.js","web.js"];
 self.addEventListener('install', e => e.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   await Promise.all(ARCHIVOS.map(async a => { const r = await fetch(`${a}?v=${VERSION}`, { cache: 'reload' }); if (!r.ok) throw new Error(a); await cache.put(a, r); }));

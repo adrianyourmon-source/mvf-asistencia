@@ -54,22 +54,42 @@
 
   // ---------- Entrar y salir ----------
   // Dos accesos separados: cada uno con su lista de nombres, sus pantallas y su sesión.
-  let perfil = guardado.leer('perfil', 'Empleado'), gente = [];
+  // La última lista de nombres se guarda en el celular: la próxima vez sale al instante, aunque la señal esté mala.
+  let perfil = guardado.leer('perfil', 'Empleado'), gente = guardado.leer('nombres', []), trayendo = 0, vuelta = 0;
+  const pausa = ms => new Promise(listo => setTimeout(listo, ms));
   function pintarPerfil() {
     document.querySelectorAll('#perfiles button').forEach(b => b.setAttribute('aria-checked', b.dataset.perfil === perfil));
     const lista = gente.filter(n => perfil !== 'Admin' || n.admin), ultimo = guardado.leer('ultimo', '');
-    $('quien').replaceChildren(new Option('Elige tu nombre', ''), ...lista.map(n => new Option(n.nombre, n.id)));
-    $('quien').value = lista.length === 1 ? lista[0].id : lista.some(n => n.id === ultimo) ? ultimo : ''; $('pin').value = '';
+    const hay = lista.length > 0, antes = $('quien').value, elegido = [antes, ultimo].find(id => id && lista.some(n => n.id === id));
+    $('quien').replaceChildren(new Option(hay ? 'Elige tu nombre' : trayendo ? 'Cargando nombres…' : 'Sin nombres todavía', ''), ...lista.map(n => new Option(n.nombre, n.id)));
+    $('quien').value = lista.length === 1 ? lista[0].id : elegido || '';
+    $('quien').disabled = !hay; $('quien').required = $('pin').required = hay;      // sin nombres no se abre una lista vacía
+    const boton = $('botonEntrar'); if (boton.matches('.is-working,.btn-ok')) return;             // está entrando: no se toca
+    boton.disabled = !hay && !!trayendo; boton.textContent = hay || trayendo ? 'Entrar' : 'Volver a cargar';
   }
-  $('perfiles').onclick = e => { const b = e.target.closest('button'); if (b) { perfil = b.dataset.perfil; pintarPerfil(); A.pop(b); } };
+  // Con mala señal una conexión puede quedarse colgada: si no responde, se abre otra y vale la primera que conteste.
+  async function traerNombres(lenta) {
+    const pedidas = []; let falla = null;
+    for (const espera of [6000, 10000, 30000]) {
+      pedidas.push(pedir('nombres').then(r => r.ok ? r : Promise.reject(falla = r)));
+      const r = await Promise.race([Promise.any(pedidas).catch(() => pausa(1200)), pausa(espera)]);
+      if (r) return r; lenta();
+    }
+    return falla || { ok: false, error: 'Google tardó demasiado en responder.' };
+  }
+  $('perfiles').onclick = e => { const b = e.target.closest('button'); if (b) { perfil = b.dataset.perfil; $('pin').value = ''; pintarPerfil(); A.pop(b); } };
   async function pantallaEntrar() {
     $('formConectar').hidden = !!direccion(); $('formEntrar').hidden = !direccion();
     if (!direccion()) return;
-    pintarPerfil(); const r = await pedir('nombres');
+    const turno = trayendo = ++vuelta, di = t => { $('entrarAviso').textContent = t; }, GUIA = 'Elige tu nombre y escribe tu PIN de 4 números.';
+    di(gente.length ? GUIA : 'Cargando la lista de nombres…'); pintarPerfil();
+    const r = await traerNombres(() => { if (turno === vuelta && !yo && !gente.length) di('La señal está lenta. Sigo intentando…'); });
+    if (turno !== vuelta) return; trayendo = 0;
+    if (r.ok) guardado.poner('nombres', r.nombres);
     if (yo) return;
-    if (!r.ok) { $('entrarAviso').textContent = r.error + ' Toca «Entrar» para intentarlo otra vez.'; $('quien').required = $('pin').required = false; return; }
-    $('entrarAviso').textContent = 'Elige tu nombre y escribe tu PIN de 4 números.'; $('quien').required = $('pin').required = true;
-    gente = r.nombres; pintarPerfil();
+    if (!r.ok) { if (!gente.length) { di(r.error + ' Revisa tu internet y toca «Volver a cargar».'); pintarPerfil(); } return; }
+    const cambio = JSON.stringify(gente) !== JSON.stringify(r.nombres), vacia = !gente.length; gente = r.nombres;
+    if (cambio) pintarPerfil(); if (vacia) di(GUIA);
   }
   $('formConectar').onsubmit = async e => {
     e.preventDefault(); const url = $('url').value.trim();
@@ -78,7 +98,7 @@
   };
   $('otraDireccion').onclick = () => { $('url').value = direccion(); $('formConectar').hidden = false; $('formEntrar').hidden = true; };
   $('formEntrar').onsubmit = async e => {
-    e.preventDefault(); if (!$('quien').value) return pantallaEntrar();
+    e.preventDefault(); if (!$('quien').value) { if (!trayendo) pantallaEntrar(); return; }
     const id = $('quien').value; let r;
     await A.working($('botonEntrar'), 'Entrando…', 'Listo', async () => [(r = await pedir('entrar', { id, perfil, pin: $('pin').value })).ok]);
     $('pin').value = '';
@@ -93,7 +113,7 @@
   };
   async function refrescar() {
     if (!yo) return; const r = await pedir('estado');
-    if (r.ok && yo) { recordar(r); cabecera(); pintarMias(); pintarZona(); pintarTipo(); }
+    if (r.ok && yo) { recordar(r); cabecera(); pintarMias(); pintarZona(); pintarTipo(!elegido && !ocupado); }
   }
 
   // ---------- Pantallas ----------
@@ -167,26 +187,40 @@
   }
 
   // ---------- Marcar ----------
-  let tipo = 'Entrada', ocupado = false;
-  const ultima = () => [...mias(), ...(yo?.marcas || [])].sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
-  // Si lo último fue una entrada de las últimas 18 horas, toca salida.
+  const ALMUERZO = 'Salida a almorzar', REGRESO = 'Regreso de almorzar', TURNO = 18 * 3600e3;
+  let tipo = 'Entrada', ocupado = false, elegido = false;      // elegido: lo cambió a mano
+  const misMarcas = () => [...mias(), ...(yo?.marcas || [])].sort((a, b) => b.fecha.localeCompare(a.fecha)), ultima = () => misMarcas()[0];
+  const aLas = (m, h) => Date.parse(claveDia(m.fecha) + 'T' + h + ':00-05:00');
+  // La entrada del turno que sigue abierto y si en él ya marcó algo de su almuerzo.
+  function turnoAbierto() {
+    const lista = misMarcas(), i = lista.findIndex(m => m.tipo === 'Entrada' || m.tipo === 'Salida'), entrada = lista[i];
+    return entrada?.tipo === 'Entrada' && Date.now() - new Date(entrada.fecha) < TURNO ? { entrada, almorzo: i > 0 } : null;
+  }
+  // Lo que toca marcar ahora según la última marca y la hora. Se puede cambiar a mano.
+  function toca() {
+    const u = ultima(), j = yo.jornada, ahora = Date.now();
+    if (!u || u.tipo === 'Salida' || ahora - new Date(u.fecha) >= TURNO) return 'Entrada';
+    if (u.tipo === ALMUERZO) return ahora < aLas(u, j.salida) - 36e5 ? REGRESO : 'Salida';
+    const antesDeAlmorzar = u.tipo === 'Entrada' && j?.almuerzoDesde && new Date(u.fecha) < aLas(u, j.descanso);
+    return antesDeAlmorzar && ahora >= aLas(u, j.descanso) - 36e5 && ahora < aLas(u, j.regreso) ? ALMUERZO : 'Salida';
+  }
   function pintarTipo(decidir) {
     if (!yo) return; const u = ultima();
-    if (decidir) tipo = u?.tipo === 'Entrada' && Date.now() - new Date(u.fecha) < 18 * 3600e3 ? 'Salida' : 'Entrada';
-    document.querySelectorAll('#fichaje .tipos button').forEach(b => b.setAttribute('aria-checked', b.dataset.tipo === tipo));
+    if (decidir) { tipo = toca(); elegido = false; }
+    document.querySelectorAll('#fichaje .tipos button').forEach(b => { b.setAttribute('aria-checked', b.dataset.tipo === tipo); if (/almorzar/.test(b.dataset.tipo)) b.hidden = !yo.jornada?.almuerzoDesde; });
     $('ultima').textContent = u ? `Tu última marca: ${u.tipo.toLowerCase()}, ${nombreDia(claveDia(u.fecha)).toLowerCase()} a las ${hora(u.fecha)}.` : 'Todavía no tienes marcas.';
     if (!ocupado) A.label($('fichar'), 'cam', 'Marcar ' + tipo.toLowerCase(), true);
     pintarCorrido();
   }
-  // Solo se ofrece al salir y si el turno abierto ya pasó al menos media hora del descanso.
+  // Al salir sin haber marcado el almuerzo: desde almuerzoDesde solo se avisa que cuenta de corrido; antes se ofrecía la casilla.
   function pintarCorrido() {
-    const u = yo && ultima(), j = yo?.jornada; let minutos = 0;
-    if (j?.descanso && tipo === 'Salida' && u?.tipo === 'Entrada' && Date.now() - new Date(u.fecha) < 18 * 3600e3) {
-      const en = h => Date.parse(claveDia(u.fecha) + 'T' + h + ':00-05:00'); minutos = (Math.min(Date.now(), en(j.regreso)) - Math.max(new Date(u.fecha), en(j.descanso))) / 6e4;
-    }
-    $('corridoCaja').hidden = minutos < 30; if (minutos < 30) $('corrido').checked = false;
+    const t = yo && tipo === 'Salida' && turnoAbierto(), j = yo?.jornada, seMarca = t && j?.almuerzoDesde && claveDia(t.entrada.fecha) >= j.almuerzoDesde;
+    const minutos = t && !t.almorzo && j?.descanso ? (Math.min(Date.now(), aLas(t.entrada, j.regreso)) - Math.max(new Date(t.entrada.fecha), aLas(t.entrada, j.descanso))) / 6e4 : 0;
+    $('corridoCaja').hidden = !!seMarca || minutos < 30; if ($('corridoCaja').hidden) $('corrido').checked = false;
+    const ojo = !seMarca ? '' : ultima().tipo === ALMUERZO ? 'No marcaste tu regreso de almorzar. Se contará 1 h 30 min de almuerzo.' : minutos >= 30 ? 'Hoy no marcaste tu almuerzo. Se contará que trabajaste de corrido.' : '';
+    $('sinAlmuerzo').hidden = !ojo; if ($('sinAlmuerzo').textContent !== ojo) $('sinAlmuerzo').textContent = ojo;
   }
-  document.querySelector('#fichaje .tipos').onclick = e => { const b = e.target.closest('button'); if (b && !ocupado) { tipo = b.dataset.tipo; pintarTipo(); A.pop(b); } };
+  document.querySelector('#fichaje .tipos').onclick = e => { const b = e.target.closest('button'); if (b && !ocupado) { tipo = b.dataset.tipo; elegido = true; pintarTipo(); A.pop(b); } };
   $('fichar').onclick = async () => {
     if (ocupado) return;
     if (!yo.sedes.length) return aviso('Primero hay que registrar una sede.');
@@ -277,9 +311,9 @@
   }
   function mostrarRecibo(marca, oficial) {
     const zona = oficial ? (oficial.dentro ? 'dentro' : 'fuera') : 'espera', caja = $('recibo'), foto = new Image(), listo = crear('button', 'primary', 'Listo'), s = sello(zona, true);
-    foto.src = 'data:image/jpeg;base64,' + marca.foto; foto.alt = 'Tu foto'; caja.dataset.zona = zona;
-    caja.replaceChildren(foto, crear('h1', '', oficial ? `${marca.tipo} registrada` : `${marca.tipo} guardada en el teléfono`), crear('time', '', hora(oficial?.fecha || marca.fecha)), s,
-      crear('p', '', oficial ? `A ${distancia(oficial.metros)} de ${oficial.sede}.` : (marca.error || 'Google no confirmó la marca.') + ' Se enviará sola con esta misma hora: no hace falta que marques otra vez.'), ...(marca.corrido ? [crear('p', '', 'Avisaste que trabajaste de corrido. Se suma cuando el administrador lo apruebe.')] : []), listo);
+    const fin = marca.tipo === REGRESO ? 'o' : 'a'; foto.src = 'data:image/jpeg;base64,' + marca.foto; foto.alt = 'Tu foto'; caja.dataset.zona = zona;
+    caja.replaceChildren(foto, crear('h1', '', marca.tipo + (oficial ? ` registrad${fin}` : ` guardad${fin} en el teléfono`)), crear('time', '', hora(oficial?.fecha || marca.fecha)), s,
+      crear('p', '', oficial ? `A ${distancia(oficial.metros)} de ${oficial.sede}.` : (marca.error || 'Google no confirmó la marca.') + ' Se enviará sola con esta misma hora: no hace falta que marques otra vez.'), ...(marca.corrido ? [crear('p', '', 'Avisaste que trabajaste de corrido. Se suma cuando el administrador lo apruebe.')] : []), ...(marca.tipo === ALMUERZO ? [crear('p', '', 'Cuando vuelvas, marca tu regreso de almorzar.')] : []), listo);
     $('corrido').checked = false; enRecibo = oficial ? null : marca;
     listo.onclick = () => { cerrarRecibo(); pintarTipo(true); };
     $('fichaje').hidden = true; caja.hidden = false; scrollTo(0, 0); A.pop(foto); A.stamp(s, 180);
@@ -324,7 +358,7 @@
     if (m.foto === undefined) { dato('Zona', sello(m.dentro ? 'dentro' : 'fuera')); dato('Distancia', `${distancia(m.metros)} de ${m.sede}`); if (m.recibido) dato('Sin señal', `Llegó a las ${hora(m.recibido)}`); }
     else dato('Estado', m.error || 'Se enviará cuando haya señal');
     if (m.otraCamara && esAdmin()) dato('Foto', 'No es selfie: usó la otra cámara. Mira si es la misma persona.');
-    const deCorrido = { pide: 'Avisado, falta aprobar', si: 'Aprobado', no: 'No aprobado' }[m.corrido]; if (deCorrido) dato('De corrido', deCorrido);
+    const deCorrido = { pide: 'Avisado, falta aprobar', si: 'Se cuenta', no: 'No se cuenta' }[m.corrido]; if (deCorrido) dato('De corrido', deCorrido);
     if (m.lat !== null) dato('Ubicación', `${m.lat.toFixed(6)}, ${m.lng.toFixed(6)} (± ${Math.round(m.precision)} m)`);
     cerrar.onclick = () => d.close(); d.replaceChildren(crear('h2', '', `${m.tipo} de ${m.empleado || yo.usuario.nombre}`), caras, datos, cerrar); d.showModal();
   }
@@ -377,7 +411,7 @@
   $('periodoAntes').onclick = () => cambiarDia(masDias(tramo().desde, -1));
   $('periodoDespues').onclick = () => { const t = tramo(), hoy = claveDia(Date.now()), fin = masDias(periodo === 'mes' ? masDias(t.hasta, 32).slice(0, 7) + '-01' : masDias(t.hasta, 7), -1); if (t.hasta <= hoy) cambiarDia(fin > hoy ? hoy : fin); };
   function turnoDe(d) {
-    if (d.falta === 'entrada') return `Salió ${hora(d.salida)} · falta la entrada`;
+    if (d.falta === 'entrada') return `Marcó a las ${hora(d.salida)} · falta la entrada`;
     if (d.falta === 'salida') return `Entró ${hora(d.entrada)} · ${d.dia === claveDia(Date.now()) ? 'aún sin salida' : 'falta la salida'}`;
     return `${hora(d.entrada)} a ${hora(d.salida)}` + (d.fuera ? ' · marcó fuera de zona' : '');
   }
@@ -385,13 +419,13 @@
     const t = tramo(), j = panel.jornada, listo = panel.dia === dia, dias = listo ? (panel.dias || []).filter(d => d.dia >= t.desde && d.dia < t.hasta) : [];
     document.querySelectorAll('#periodos button').forEach(b => b.setAttribute('aria-checked', b.dataset.periodo === periodo));
     $('periodoTexto').textContent = t.texto; $('periodoDespues').disabled = t.hasta > claveDia(Date.now());
-    $('horasNota').textContent = panel.dias ? `Horario de ${j.entrada} a ${j.salida}, sin contar el descanso de ${j.descanso} a ${j.regreso}. Toca un nombre para ver sus días.` : 'Publica la versión nueva del script de Google para ver las horas.';
-    const lista = panel.empleados.map(e => { const suyos = dias.filter(d => d.idEmpleado === e.id), suma = k => suyos.reduce((n, d) => n + d[k], 0); return { e, suyos, total: suma('total'), extra: suma('extra'), faltan: suyos.filter(d => d.falta).length, texto: t.texto }; }).filter(x => x.suyos.length);
+    $('horasNota').textContent = panel.dias ? (j.almuerzoDesde && t.hasta > j.almuerzoDesde ? `Horario de ${j.entrada} a ${j.salida}. Se descuenta el almuerzo que marcan; si no lo marcan, cuenta como de corrido.` : `Horario de ${j.entrada} a ${j.salida}, sin contar el descanso de ${j.descanso} a ${j.regreso}.`) + ' Toca un nombre para ver sus días.' : 'Publica la versión nueva del script de Google para ver las horas.';
+    const lista = panel.empleados.map(e => { const suyos = dias.filter(d => d.idEmpleado === e.id), suma = k => suyos.reduce((n, d) => n + d[k], 0); return { e, suyos, total: suma('total'), extra: suma('extra'), faltan: suyos.filter(d => d.falta).length, corridos: suyos.filter(d => d.corrido === 'si' && !d.almuerzo).length, texto: t.texto }; }).filter(x => x.suyos.length);
     lista.sort((a, b) => b.total - a.total || a.e.nombre.localeCompare(b.e.nombre));
     horasPorPersona = lista;
     $('horas').replaceChildren(...lista.map(x => {
       const b = crear('button', 'history-row'), m = crear('span', 'medio'), fin = crear('span', 'extra'), n = x.suyos.length;
-      m.append(crear('b', '', x.e.nombre), crear('small', '', `${n} ${n === 1 ? 'día' : 'días'}` + (x.faltan ? ` · ${x.faltan} sin completar` : '')));
+      m.append(crear('b', '', x.e.nombre), crear('small', '', `${n} ${n === 1 ? 'día' : 'días'}` + (x.corridos ? ` · ${x.corridos} de corrido` : '') + (x.faltan ? ` · ${x.faltan} sin completar` : '')));
       fin.append(crear('span', 'hora', duracion(x.total)), crear('small', '', `Extra: ${duracion(x.extra)}`)); b.append(cara(x.e), m, fin); b.onclick = () => verHoras(x); return b;
     }));
     if (!lista.length) $('horas').append(crear('p', 'vacio', listo ? 'Nadie marcó en estas fechas.' : 'Cargando…'));
@@ -418,11 +452,14 @@
     cifras.append(texto + ': ', crear('b', '', duracion(total)), ` en total, ${duracion(extra)} extra.`);
     lista.append(...suyos.map(x => {
       const f = crear('div', 'history-row'), m = crear('span', 'medio');
-      const partes = diaSemana(x.dia) === 6 ? (x.extra ? 'Domingo: todo es extra' : '') : [x.antes && duracion(x.antes) + ' antes', x.despues && duracion(x.despues) + ' después', x.corrido === 'si' && duracion(x.pausa) + ' de corrido'].filter(Boolean).join(', ');
+      const partes = diaSemana(x.dia) === 6 ? (x.extra ? 'Domingo: todo es extra' : '') : [x.antes && duracion(x.antes) + ' antes', x.despues && duracion(x.despues) + ' después', x.corrido === 'si' && duracion(x.pausa) + (x.almuerzo ? ' del descanso' : ' de corrido')].filter(Boolean).join(', ');
       m.append(crear('b', '', mayuscula(diaCorto(mediodia(x.dia)))), crear('small', '', turnoDe(x))); if (partes) m.append(crear('small', '', (diaSemana(x.dia) === 6 ? '' : 'Extra: ') + partes));
+      if (x.almuerzo) m.append(crear('small', '', 'Almuerzo: ' + x.almuerzo)); if (x.aviso) m.append(crear('small', 'mal', x.aviso));
+      const seMarca = panel.jornada.almuerzoDesde && x.dia >= panel.jornada.almuerzoDesde;
+      if (seMarca && x.corrido === 'no') m.append(crear('small', '', x.almuerzo ? 'No se cuenta lo trabajado del descanso' : 'Indicaste que sí almorzó'));
       if (x.corrido === 'pide') m.append(crear('small', '', 'Avisó que trabajó de corrido'));
       if (x.pausa >= 30) {
-        const b = crear('button', 'chico', x.corrido === 'si' ? 'Quitar de corrido' : 'Contar de corrido'); m.append(b);
+        const b = crear('button', 'chico', x.almuerzo ? (x.corrido === 'si' ? 'No contar ese extra' : 'Contar ese extra') : x.corrido !== 'si' ? 'Contar de corrido' : seMarca ? 'Sí almorzó' : 'Quitar de corrido'); m.append(b);
         b.onclick = async () => { const listo = await resolver(x.idSalida, x.corrido !== 'si', [b]), nuevo = horasPorPersona.find(y => y.e.id === e.id), alto = d.scrollTop; if (listo && nuevo && d.open) { verHoras(nuevo); d.scrollTop = alto; } };
       }
       f.append(m, crear('span', 'hora', duracion(x.total))); return f;
@@ -440,7 +477,7 @@
       <text class="total" x="512" y="${n ? 545 : 560}">${n}</text><text class="pie" x="512" y="612">${n === 1 ? 'marca' : 'marcas'}</text>`;
     $('rueda').setAttribute('aria-label', `${n} marcas: ${dentro} dentro de zona y ${fuera} fuera de zona`);
     if (animar && A.on() && n) $('rueda').querySelector('g').animate([{ transform: 'rotate(-60deg)', transformOrigin: '512px 512px', opacity: 0 }, { transform: 'none', transformOrigin: '512px 512px', opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.3,1.3,.5,1)' });
-    const visto = new Set(), ahora = marcas.filter(m => !visto.has(m.idEmpleado) && visto.add(m.idEmpleado) && m.tipo === 'Entrada').length;
+    const visto = new Set(), ahora = marcas.filter(m => !visto.has(m.idEmpleado) && visto.add(m.idEmpleado) && m.tipo !== 'Salida').length;
     const cifra = (icono, color, texto, v) => `<div><i class="${color}">${icono}</i><dt>${texto}</dt><dd>${v}</dd></div>`;
     $('cifras').innerHTML = cifra(SI, 'dentro-f', `Dentro de zona<br><small>${pct(dentro)}</small>`, dentro) + cifra(NO, 'fuera-f', `Fuera de zona<br><small>${pct(fuera)}</small>`, fuera) + `<div><span></span><dt>Con entrada y sin salida</dt><dd>${ahora}</dd></div>`;
   }
@@ -533,7 +570,11 @@
   const tic = () => { const h = hora(Date.now()); if ($('hora').textContent !== h) { $('hora').textContent = h; $('fecha').textContent = fechaLarga(Date.now()); pintarCorrido(); } if (lugar && !reciente()) pintarZona(); };
   tic(); setInterval(tic, 1000);
   setInterval(() => { if (yo && mias().length && !document.hidden) enviarCola(); }, 20000);
-  addEventListener('online', () => { if (yo) enviarCola(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && $('espejo').srcObject) $('selfie').close(); gps(vista === 'fichar'); if (!document.hidden && yo) { if (mias().length) enviarCola(); if (vista === 'panel') cargarPanel(); } });
+  addEventListener('online', () => { if (yo) enviarCola(); else if (!trayendo && !gente.length) pantallaEntrar(); });
+  let ocultaDesde = 0;
+  document.addEventListener('visibilitychange', () => {
+    // Al volver después de un rato puede tocar otra marca: por la mañana era la salida y ahora el almuerzo.
+    if (document.hidden) ocultaDesde = Date.now(); else if (yo && vista === 'fichar' && !ocupado && $('recibo').hidden && Date.now() - ocultaDesde > 6e5) pintarTipo(true);
+    if (document.hidden && $('espejo').srcObject) $('selfie').close(); gps(vista === 'fichar'); if (!document.hidden && yo) { if (mias().length) enviarCola(); if (vista === 'panel') cargarPanel(); } });
   abrirApp(); if (yo) { refrescar(); if (mias().length) enviarCola(); }
 })();
